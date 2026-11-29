@@ -453,6 +453,15 @@ data class NvimHighlight(
 private fun Color.orElse(fallback: Color): Color = if (this == Color.Unspecified) fallback else this
 
 /**
+ * Options set programmatically from Neovim via `vim.g.neodroid_*`
+ * Null means the option was not set remotely, so the app setting is used
+ */
+data class NeodroidOptions(
+    val smoothScroll: Boolean? = null,
+    val scrollAnimationLength: Int? = null,
+)
+
+/**
  * An immutable container for render state
  */
 @Immutable
@@ -474,6 +483,7 @@ class NvimFrame(
     val icon: String? = null,
     val cwd: String? = null,
     val hlGroups: Map<String, Int> = emptyMap(),
+    val neodroidOptions: NeodroidOptions = NeodroidOptions(),
 ) {
     val cursorMode: ModeProperty?
         get() = if (cursorStyleEnabled) modeInfo.getOrNull(mode) else null
@@ -541,6 +551,7 @@ class NvimStateActor {
     private var icon: String? = null
     private var cwd: String? = null
     private var hlGroups: Map<String, Int> = emptyMap()
+    private var neodroidOptions = NeodroidOptions()
     private var activeGrid: Long? = null
     private val grids = LinkedHashMap<Long, GridState>()
 
@@ -573,6 +584,7 @@ class NvimStateActor {
             icon = icon,
             cwd = cwd,
             hlGroups = hlGroups,
+            neodroidOptions = neodroidOptions,
         )
     }
 
@@ -774,6 +786,34 @@ class NvimStateActor {
                 grid.rows[index] = grid.rows[index].resized(newWidth)
             }
         }
+    }
+
+    fun setNeodroidOption(key: String, value: Any?) {
+        val updated = when (key) {
+            OPTION_SMOOTH_SCROLL -> when (value) {
+                null -> neodroidOptions.copy(smoothScroll = null)
+                is Boolean -> neodroidOptions.copy(smoothScroll = value)
+                else -> return
+            }
+
+            OPTION_SCROLL_ANIMATION_LENGTH -> when (value) {
+                null -> neodroidOptions.copy(scrollAnimationLength = null)
+
+                is Number -> neodroidOptions.copy(
+                    scrollAnimationLength = value.toLong()
+                        .coerceIn(0L, Int.MAX_VALUE.toLong())
+                        .toInt(),
+                )
+
+                else -> return
+            }
+
+            else -> return
+        }
+
+        if (updated == neodroidOptions) return
+        neodroidOptions = updated
+        _state.value = publish()
     }
 
     fun apply(event: NvimUiEvent) {
@@ -1149,6 +1189,9 @@ private class GridState(val id: Long) {
     var pendingViewportScroll: Int = 0
     var pendingGridScroll: Int = 0
 }
+
+private const val OPTION_SMOOTH_SCROLL = "neodroid_smooth_scroll"
+private const val OPTION_SCROLL_ANIMATION_LENGTH = "neodroid_scroll_animation_length"
 
 private const val GLOBAL_GRID = 1L
 private const val GLOBAL_Z = -1000

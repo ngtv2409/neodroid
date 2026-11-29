@@ -46,6 +46,7 @@ class NvimConnectionException(message: String, cause: Throwable? = null) :
 
 sealed interface NvimNotification {
     data class Redraw(val event: NvimUiEvent) : NvimNotification
+    data class NeodroidOptionSet(val key: String, val value: Any?) : NvimNotification
     data class Unclassified(val raw: RpcNotification) : NvimNotification
 }
 
@@ -294,11 +295,31 @@ class NeovimClient(inputStream: InputStream, output: OutputStream, parentScope: 
     }
 
     private suspend fun enqueueNotification(message: RpcNotification) {
-        if (message.method == "redraw") {
-            val params = asNestedList(message.params) ?: return
-            dispatchRedrawEvent(inbound, params)
-        } else {
-            inbound.send(NvimNotification.Unclassified(message))
+        when (message.method) {
+            "redraw" -> {
+                val params = asNestedList(message.params) ?: return
+                dispatchRedrawEvent(inbound, params)
+            }
+
+            "neodroid_option_set" -> {
+                // Requires at least 2 params
+                // extra params are reserved for future use (if any)
+                // The practice should apply to all future notifs/reqs
+                if (message.params.size < 2) {
+                    return
+                }
+                val key = message.params[0] as? String ?: return
+                inbound.send(
+                    NvimNotification.NeodroidOptionSet(
+                        key = key,
+                        value = message.params[1],
+                    ),
+                )
+            }
+
+            else -> {
+                inbound.send(NvimNotification.Unclassified(message))
+            }
         }
     }
     private fun enqueueRequest(request: RpcRequest) {

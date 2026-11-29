@@ -366,6 +366,7 @@ fun SshSessionScreen(session: WorkspaceSession, onBack: () -> Unit) {
                                 } else {
                                     val frame by tool.nvimSession.state
                                         .collectAsStateWithLifecycle()
+                                    val neodroidOptions = frame.neodroidOptions
                                     NvimEditor(
                                         frame = frame,
                                         onResize = { width, height ->
@@ -393,8 +394,11 @@ fun SshSessionScreen(session: WorkspaceSession, onBack: () -> Unit) {
                                         fontFamily = editorFontFamily,
                                         fontSize = editorFontSizeSp,
                                         lineHeight = editorLineHeightSp,
-                                        smoothScroll = editorSmoothScroll,
-                                        scrollAnimationLengthMs = editorScrollAnimationLength,
+                                        smoothScroll = neodroidOptions.smoothScroll
+                                            ?: editorSmoothScroll,
+                                        scrollAnimationLengthMs =
+                                            neodroidOptions.scrollAnimationLength
+                                                ?: editorScrollAnimationLength,
                                     )
                                 }
                             }

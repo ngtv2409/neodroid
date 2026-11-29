@@ -59,7 +59,6 @@ Everything are tested against my local nvim installation (v0.12.5).
 ## Integration
 
 Integration plugin is located in [lua/](lua). You can use it with your favourite plugin manager.
-It is in its early stage and has no config yet.
 
 ### Lazy
 ```lua
@@ -80,6 +79,17 @@ Note that this allows the remote host to read your phone's clipboard at any time
 
 ### Integration features
 - Clipboard
+- Programmatic options
+
+The following Neovim globals override the matching app settings for the current session.
+App settings are used as the default when a global is unset.
+
+```lua
+vim.g.neodroid_smooth_scroll = false          -- boolean
+vim.g.neodroid_scroll_animation_length = 150  -- milliseconds
+```
+
+Setting a global to `nil` restores the app setting.
 
 ## Limitations
 
@@ -89,7 +99,6 @@ Note that this allows the remote host to read your phone's clipboard at any time
 - Text selection and copy remain tied to the active editor window when splits or
   floating windows are visible.
 - SSH agent authentication is not supported.
-- Recent connections are in-memory only and reset when the service restarts.
 
 ## License
 

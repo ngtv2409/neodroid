@@ -32,18 +32,26 @@ class NvimSession private constructor(val nvim: NeovimClient) : Closeable {
     private val readerJob: Job = nvim.scope.launch {
         try {
             for (notification in nvim.inbound) {
-                if (notification is NvimNotification.Redraw) {
-                    val event = notification.event
-                    if (event is NvimUiEvent.Flush) {
-                        NvimPerf.measure("actor.flush") {
-                            nvimActor.apply(event)
-                        }
-                        NvimPerf.markFlush()
-                    } else {
-                        NvimPerf.measure("actor.apply") {
-                            nvimActor.apply(event)
+                when (notification) {
+                    is NvimNotification.Redraw -> {
+                        val event = notification.event
+                        if (event is NvimUiEvent.Flush) {
+                            NvimPerf.measure("actor.flush") {
+                                nvimActor.apply(event)
+                            }
+                            NvimPerf.markFlush()
+                        } else {
+                            NvimPerf.measure("actor.apply") {
+                                nvimActor.apply(event)
+                            }
                         }
                     }
+
+                    is NvimNotification.NeodroidOptionSet -> {
+                        nvimActor.setNeodroidOption(notification.key, notification.value)
+                    }
+
+                    is NvimNotification.Unclassified -> Unit
                 }
             }
         } catch (e: CancellationException) {
