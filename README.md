@@ -6,6 +6,8 @@ Neodroid connects to a remote host over SSH, and spawns `nvim --embed` or attach
 an existing Neovim instance through a UNIX socket, and renders the Neovim
 `ext_linegrid`/`ext_multigrid` UI on a native android canvas.
 
+<img width="800" height="450" alt="neodroiddemo" src="https://github.com/user-attachments/assets/03885f80-ad08-4c24-99fa-83f8ab1ec761" />
+
 ## Table of Contents
 
 - [Features](#features)
