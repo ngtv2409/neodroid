@@ -180,12 +180,13 @@ class NvimSession private constructor(val nvim: NeovimClient) : Closeable {
 
             nvim.set_client_info(
                 "neodroid", // name
-                mapOf("major" to 1, "minor" to 0, "patch" to 0), // API version, not app version
+                mapOf("major" to 1, "minor" to 1, "patch" to 0), // API version, not app version
                 "ui", // type
                 // TODO: add an API specification
                 mapOf(
                     "neodroid_clipboard_get" to mapOf("async" to false, "nargs" to 0),
                     "neodroid_clipboard_set" to mapOf("async" to false, "nargs" to 1),
+                    "neodroid_option_set" to mapOf("async" to true, "nargs" to 2),
                 ), // methods
                 emptyMap(), // attributes
             )

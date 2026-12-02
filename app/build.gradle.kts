@@ -37,8 +37,8 @@ android {
         applicationId = "com.ngtv.neodroid"
         minSdk = 24
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.3.0"
+        versionCode = 4
+        versionName = "0.4.0"
     }
 
     compileOptions {

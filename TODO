@@ -1,1 +1,11 @@
 The extra key bar is now tiny on small screens, move actions to a seperate menu/side bar?
+
+Version negotiation for robustness and compatibility.
+We should try to support at least nvim version 0.12 onward
+
+Document API so our plugins won't break from new app versions.
+The first few versions are rather insignificant.
+- 1.0.0: neodroid_clipboard_set, neodroid_clipboard_get
+- 1.1.0: neodroid_option_set
+
+Do we need to version our plugin too? How?
