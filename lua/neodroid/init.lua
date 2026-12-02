@@ -83,6 +83,9 @@ function M.setup()
     -- was initialized before this file was sourced.
     vim.g.loaded_clipboard_provider = nil
     vim.cmd.runtime("autoload/provider/clipboard.vim")
+
+    local scripts = require("neodroid.optional_scripts")
+    M.scripts = scripts
 end
 
 return M
