@@ -6,6 +6,8 @@
 
 local M = {}
 
+local utils = require("neodroid.utils")
+
 local OPTION_KEYS = {
     "neodroid_smooth_scroll",
     "neodroid_scroll_animation_length",
@@ -17,11 +19,24 @@ local function notify_option(key, value)
     if value == nil then
         value = vim.NIL
     end
-    vim.fn.rpcnotify(0, "neodroid_option_set", key, value)
+
+    local channel = utils.find_neodroid_channel()
+    if not channel then
+        return
+    end
+    vim.fn.rpcnotify(channel, "neodroid_option_set", key, value)
 end
 
 function __on_neodroid_variable_changed(_, key, value)
     notify_option(key, value.new)
+end
+
+local function send_current_options()
+    for _, key in ipairs(OPTION_KEYS) do
+        if vim.g[key] ~= nil then
+            notify_option(key, vim.g[key])
+        end
+    end
 end
 
 function M.setup()
@@ -33,12 +48,15 @@ function M.setup()
       call dictwatcheradd(g:, 'neodroid_*', 'NeodroidVariableChanged')
     ]])
 
-    -- send options set before setup
-    for _, key in ipairs(OPTION_KEYS) do
-        if vim.g[key] ~= nil then
-            notify_option(key, vim.g[key])
-        end
-    end
+    -- Options can be set in the user's config before the app has attached and
+    -- named its RPC channel. Send them now when possible, then again once the
+    -- UI (and therefore the app channel) is available.
+    send_current_options()
+    local group = vim.api.nvim_create_augroup("neodroid_options", { clear = true })
+    vim.api.nvim_create_autocmd("UIEnter", {
+        group = group,
+        callback = send_current_options,
+    })
 
     local clipboard = require("neodroid.clipboard")
     M.clipboard = clipboard
