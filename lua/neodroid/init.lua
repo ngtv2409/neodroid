@@ -11,6 +11,9 @@ local utils = require("neodroid.utils")
 local OPTION_KEYS = {
     "neodroid_smooth_scroll",
     "neodroid_scroll_animation_length",
+    "neodroid_cursor_animation_length",
+    "neodroid_cursor_animation_enable_in_insert",
+    "neodroid_cursor_animation_enable_in_cmd",
 }
 
 local function notify_option(key, value)

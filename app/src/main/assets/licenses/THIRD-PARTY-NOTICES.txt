@@ -103,6 +103,11 @@ relevant terminal-view and terminal-emulator code is licensed under the Apache
 License 2.0:
 https://github.com/termux/termux-app
 
+Neovide attribution
+--------------------------
+Many important mechanics and optimization are derivatives of neovide.
+Relevant code are under the MIT license.
+https://github.com/neovide/neovide
 
 Bundled assets and fonts
 ------------------------

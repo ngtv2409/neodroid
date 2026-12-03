@@ -18,7 +18,15 @@ import java.util.ArrayList
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-data class CursorState(val row: Int = 0, val col: Int = 0)
+/**
+ * Cursor position in grid coordinates.
+ */
+data class CursorState(
+    val row: Int = 0,
+    val col: Int = 0,
+    val currentRow: Float = row.toFloat(),
+    val currentCol: Float = col.toFloat(),
+)
 
 enum class NvimLayerKind {
     Global,
@@ -459,6 +467,10 @@ private fun Color.orElse(fallback: Color): Color = if (this == Color.Unspecified
 data class NeodroidOptions(
     val smoothScroll: Boolean? = null,
     val scrollAnimationLength: Int? = null,
+
+    val cursorAnimationLength: Int? = null,
+    val cursorAnimationEnableInInsert: Boolean? = null,
+    val cursorAnimationEnableInCmd: Boolean? = null,
 )
 
 /**
@@ -477,6 +489,7 @@ class NvimFrame(
     val modeInfo: List<ModeProperty> = emptyList(),
     val cursorStyleEnabled: Boolean = true,
     val mode: Int = 0,
+    val modeName: String = "",
     val options: Map<String, Any?> = emptyMap(),
     val isBusy: Boolean = false,
     val title: String? = null,
@@ -487,6 +500,12 @@ class NvimFrame(
 ) {
     val cursorMode: ModeProperty?
         get() = if (cursorStyleEnabled) modeInfo.getOrNull(mode) else null
+
+    val isInsertMode: Boolean
+        get() = modeName.startsWith("insert") || cursorMode?.short_name == "i"
+
+    val isCommandLineMode: Boolean
+        get() = modeName.startsWith("cmdline") || cursorMode?.short_name == "c"
 
     val primaryLayer: NvimGridLayer?
         get() = layers.lastOrNull {
@@ -544,6 +563,7 @@ class NvimStateActor {
     private var cursorStyleEnabled: Boolean = true
     private var isBusy: Boolean = false
     private var modeIndex: Long = 0
+    private var modeName: String = ""
     private var defaultColors: SpanStyle = SpanStyle(color = Color.White, background = Color.Black)
     private var defaultSpecial: Color = Color.Unspecified
     private var styles: Map<Int, NvimHighlight> = emptyMap()
@@ -578,6 +598,7 @@ class NvimStateActor {
             modeInfo = modeInfo,
             cursorStyleEnabled = cursorStyleEnabled,
             mode = modeIndex.toInt(),
+            modeName = modeName,
             options = options,
             isBusy = isBusy,
             title = title,
@@ -808,6 +829,30 @@ class NvimStateActor {
                 else -> return
             }
 
+            OPTION_CURSOR_ANIMATION_LENGTH -> when (value) {
+                null -> neodroidOptions.copy(cursorAnimationLength = null)
+
+                is Number -> neodroidOptions.copy(
+                    cursorAnimationLength = value.toLong()
+                        .coerceIn(0L, Int.MAX_VALUE.toLong())
+                        .toInt(),
+                )
+
+                else -> return
+            }
+
+            OPTION_CURSOR_ANIMATION_ENABLE_IN_INSERT -> when (value) {
+                null -> neodroidOptions.copy(cursorAnimationEnableInInsert = null)
+                is Boolean -> neodroidOptions.copy(cursorAnimationEnableInInsert = value)
+                else -> return
+            }
+
+            OPTION_CURSOR_ANIMATION_ENABLE_IN_CMD -> when (value) {
+                null -> neodroidOptions.copy(cursorAnimationEnableInCmd = null)
+                is Boolean -> neodroidOptions.copy(cursorAnimationEnableInCmd = value)
+                else -> return
+            }
+
             else -> return
         }
 
@@ -845,6 +890,7 @@ class NvimStateActor {
 
             is NvimUiEvent.ModeChange -> {
                 modeIndex = event.mode_idx
+                modeName = event.mode
             }
 
             is NvimUiEvent.BusyStart -> {
@@ -1192,6 +1238,11 @@ private class GridState(val id: Long) {
 
 private const val OPTION_SMOOTH_SCROLL = "neodroid_smooth_scroll"
 private const val OPTION_SCROLL_ANIMATION_LENGTH = "neodroid_scroll_animation_length"
+private const val OPTION_CURSOR_ANIMATION_LENGTH = "neodroid_cursor_animation_length"
+private const val OPTION_CURSOR_ANIMATION_ENABLE_IN_INSERT =
+    "neodroid_cursor_animation_enable_in_insert"
+private const val OPTION_CURSOR_ANIMATION_ENABLE_IN_CMD =
+    "neodroid_cursor_animation_enable_in_cmd"
 
 private const val GLOBAL_GRID = 1L
 private const val GLOBAL_Z = -1000

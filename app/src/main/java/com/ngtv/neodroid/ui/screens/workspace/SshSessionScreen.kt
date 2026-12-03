@@ -124,6 +124,18 @@ fun SshSessionScreen(session: WorkspaceSession, onBack: () -> Unit) {
         .collectAsStateWithLifecycle(
             initialValue = Settings.editorScrollAnimationLength.defaultValue,
         )
+    val editorCursorAnimationLength by settings.getAsFlow(Settings.editorCursorAnimationLength)
+        .collectAsStateWithLifecycle(
+            initialValue = Settings.editorCursorAnimationLength.defaultValue,
+        )
+    val editorAnimateCursorInsert by settings.getAsFlow(Settings.editorAnimateCursorInsert)
+        .collectAsStateWithLifecycle(
+            initialValue = Settings.editorAnimateCursorInsert.defaultValue,
+        )
+    val editorAnimateCursorCommand by settings.getAsFlow(Settings.editorAnimateCursorCommand)
+        .collectAsStateWithLifecycle(
+            initialValue = Settings.editorAnimateCursorCommand.defaultValue,
+        )
     val editorFontFamily = remember(editorFontKey) {
         EditorFont.fromKey(editorFontKey).fontFamily()
     }
@@ -399,6 +411,15 @@ fun SshSessionScreen(session: WorkspaceSession, onBack: () -> Unit) {
                                         scrollAnimationLengthMs =
                                             neodroidOptions.scrollAnimationLength
                                                 ?: editorScrollAnimationLength,
+                                        cursorAnimationLengthMs =
+                                            neodroidOptions.cursorAnimationLength
+                                                ?: editorCursorAnimationLength,
+                                        animateCursorInInsertMode =
+                                            neodroidOptions.cursorAnimationEnableInInsert
+                                                ?: editorAnimateCursorInsert,
+                                        animateCursorInCommandLineMode =
+                                            neodroidOptions.cursorAnimationEnableInCmd
+                                                ?: editorAnimateCursorCommand,
                                     )
                                 }
                             }

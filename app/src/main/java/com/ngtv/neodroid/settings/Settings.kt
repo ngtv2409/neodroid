@@ -171,6 +171,29 @@ object Settings {
         suffix = " ms",
     )
 
+    val editorCursorAnimationLength = Setting.Number(
+        key = intPreferencesKey("editor.cursor_animation_length"),
+        defaultValue = 150,
+        title = "Cursor animation length",
+        description = "How long the cursor takes to settle after moving. Set to 0 to snap.",
+        range = 0..1000,
+        suffix = " ms",
+    )
+
+    val editorAnimateCursorInsert = Setting.Toggle(
+        key = booleanPreferencesKey("editor.animate_cursor_insert"),
+        defaultValue = true,
+        title = "Animate in insert mode",
+        description = "Animate cursor movement while typing in insert mode.",
+    )
+
+    val editorAnimateCursorCommand = Setting.Toggle(
+        key = booleanPreferencesKey("editor.animate_cursor_command"),
+        defaultValue = true,
+        title = "Animate in command-line mode",
+        description = "Animate cursor movement while using Neovim's command line.",
+    )
+
     val allowRemoteClipboard = Setting.Toggle(
         key = booleanPreferencesKey("integration.remote_clipboard"),
         defaultValue = false,
@@ -252,7 +275,7 @@ object SettingsCatalog {
         SettingsCategory(
             id = "editor",
             title = "Editor",
-            summary = "Fonts, sizing, and scrolling for the Neovim editor.",
+            summary = "Fonts, sizing, scrolling, and cursor motion for the Neovim editor.",
             sections = listOf(
                 SettingsSection(
                     title = "Font",
@@ -267,6 +290,14 @@ object SettingsCatalog {
                     entries = listOf(
                         Settings.editorSmoothScroll,
                         Settings.editorScrollAnimationLength,
+                    ),
+                ),
+                SettingsSection(
+                    title = "Cursor",
+                    entries = listOf(
+                        Settings.editorCursorAnimationLength,
+                        Settings.editorAnimateCursorInsert,
+                        Settings.editorAnimateCursorCommand,
                     ),
                 ),
             ),

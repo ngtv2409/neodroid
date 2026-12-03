@@ -28,6 +28,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
@@ -38,6 +39,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -50,6 +52,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
@@ -84,8 +87,11 @@ import com.ngtv.neodroid.perf.NvimPerf
 import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.floor
+import kotlin.math.min
 import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -105,6 +111,9 @@ fun NvimEditor(
     lineHeight: TextUnit,
     smoothScroll: Boolean = true,
     scrollAnimationLengthMs: Int = 300,
+    cursorAnimationLengthMs: Int = 150,
+    animateCursorInInsertMode: Boolean = true,
+    animateCursorInCommandLineMode: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val textMeasurer = rememberTextMeasurer()
@@ -289,6 +298,9 @@ fun NvimEditor(
                             baseTextStyle = baseTextStyle,
                             smoothScroll = smoothScroll,
                             scrollAnimationLengthMs = scrollAnimationLengthMs,
+                            cursorAnimationLengthMs = cursorAnimationLengthMs,
+                            animateCursorInInsertMode = animateCursorInInsertMode,
+                            animateCursorInCommandLineMode = animateCursorInCommandLineMode,
                         )
                     }
                 }
@@ -521,6 +533,9 @@ private fun NvimLayerView(
     baseTextStyle: TextStyle,
     smoothScroll: Boolean,
     scrollAnimationLengthMs: Int,
+    cursorAnimationLengthMs: Int,
+    animateCursorInInsertMode: Boolean,
+    animateCursorInCommandLineMode: Boolean,
 ) {
     if (layer.rows.isEmpty() || layer.width <= 0) return
 
@@ -609,6 +624,9 @@ private fun NvimLayerView(
                 textMeasurer = textMeasurer,
                 baseTextStyle = baseTextStyle,
                 isScrolling = scrollPosition.value != 0f,
+                cursorAnimationLengthMs = cursorAnimationLengthMs,
+                animateCursorInInsertMode = animateCursorInInsertMode,
+                animateCursorInCommandLineMode = animateCursorInCommandLineMode,
             )
         }
     }
@@ -922,6 +940,13 @@ private data class CursorVisual(
     val cellColumns: Int,
 )
 
+private const val CURSOR_TRAIL_SIZE = 1f
+private const val CURSOR_SHORT_ANIMATION_SECONDS = 0.04f
+private const val CURSOR_SPRING_THRESHOLD = 0.01f
+
+@Immutable
+private data class CursorRenderState(val cursor: CursorState, val corners: List<Offset>)
+
 @Composable
 private fun NvimCursorOverlay(
     frame: NvimFrame,
@@ -932,9 +957,25 @@ private fun NvimCursorOverlay(
     textMeasurer: TextMeasurer,
     baseTextStyle: TextStyle,
     isScrolling: Boolean, // not show glyph when scrolling
+    cursorAnimationLengthMs: Int,
+    animateCursorInInsertMode: Boolean,
+    animateCursorInCommandLineMode: Boolean,
 ) {
     val visual = remember(frame, rows, cursor) { frame.cursorVisual(rows, cursor) }
     val visible = rememberCursorVisible(frame.cursorMode, frame.isBusy)
+    val animationEnabled = when {
+        frame.isInsertMode -> animateCursorInInsertMode
+        frame.isCommandLineMode -> animateCursorInCommandLineMode
+        else -> true
+    }
+    val renderState = rememberCursorAnimation(
+        cursor = cursor,
+        visual = visual,
+        cellWidth = cellWidth,
+        cellHeight = cellHeight,
+        enabled = animationEnabled && cursorAnimationLengthMs > 0,
+        animationLengthMs = cursorAnimationLengthMs,
+    )
 
     val glyphLayout = remember(visual, textMeasurer, baseTextStyle) {
         val glyph = visual.glyph ?: return@remember null
@@ -956,61 +997,364 @@ private fun NvimCursorOverlay(
 
         val width = cellWidth.toPx()
         val height = cellHeight.toPx()
+        val corners = renderState.corners
+        if (corners.size != 4) return@Canvas
+        val cursorCellWidth = width * visual.cellColumns
         val x = cursor.col * width
         val y = cursor.row * height
-        val fraction = visual.percentage / 100f
-        val cursorCellWidth = width * visual.cellColumns
+        val path = Path().apply {
+            moveTo(corners[0].x, corners[0].y)
+            lineTo(corners[1].x, corners[1].y)
+            lineTo(corners[2].x, corners[2].y)
+            lineTo(corners[3].x, corners[3].y)
+            close()
+        }
 
-        when (visual.shape) {
-            CursorShape.BLOCK -> {
-                drawRect(
-                    color = visual.fill,
-                    topLeft = Offset(x, y),
-                    size = Size(cursorCellWidth, height),
-                )
-                if (!isScrolling) {
-                    glyphLayout?.let { glyph ->
-                        val glyphWidth = glyph.size.width.toFloat()
-                        if (
-                            visual.cellColumns > 1 &&
-                            glyphWidth > 0f &&
-                            abs(cursorCellWidth - glyphWidth) > 0.5f
-                        ) {
-                            translate(left = x, top = y) {
-                                scale(
-                                    scaleX = cursorCellWidth / glyphWidth,
-                                    scaleY = 1f,
-                                    pivot = Offset.Zero,
-                                ) {
-                                    drawText(textLayoutResult = glyph, topLeft = Offset.Zero)
-                                }
+        drawPath(path = path, color = visual.fill)
+
+        if (visual.shape == CursorShape.BLOCK && !isScrolling) {
+            glyphLayout?.let { glyph ->
+                clipPath(path) {
+                    val glyphWidth = glyph.size.width.toFloat()
+                    if (
+                        visual.cellColumns > 1 &&
+                        glyphWidth > 0f &&
+                        abs(cursorCellWidth - glyphWidth) > 0.5f
+                    ) {
+                        translate(left = x, top = y) {
+                            scale(
+                                scaleX = cursorCellWidth / glyphWidth,
+                                scaleY = 1f,
+                                pivot = Offset.Zero,
+                            ) {
+                                drawText(textLayoutResult = glyph, topLeft = Offset.Zero)
                             }
-                        } else {
-                            drawText(textLayoutResult = glyph, topLeft = Offset(x, y))
                         }
+                    } else {
+                        drawText(textLayoutResult = glyph, topLeft = Offset(x, y))
                     }
                 }
             }
-
-            CursorShape.HORIZONTAL -> {
-                val cursorHeight = height * fraction
-                drawRect(
-                    color = visual.fill,
-                    topLeft = Offset(x, y + height - cursorHeight),
-                    size = Size(cursorCellWidth, cursorHeight),
-                )
-            }
-
-            CursorShape.VERTICAL -> {
-                val cursorWidth = width * fraction
-                drawRect(
-                    color = visual.fill,
-                    topLeft = Offset(x, y),
-                    size = Size(cursorWidth, height),
-                )
-            }
         }
     }
+}
+
+/**
+ * Animates the four corners of the cursor independently, mirroring Neovide's
+ * critically-damped spring cursor. Each corner stores its own spring offset so
+ * the cursor can stretch into a path while it moves.
+ */
+@Composable
+private fun rememberCursorAnimation(
+    cursor: CursorState,
+    visual: CursorVisual,
+    cellWidth: Dp,
+    cellHeight: Dp,
+    enabled: Boolean,
+    animationLengthMs: Int,
+): CursorRenderState {
+    val density = LocalDensity.current
+    val widthPx = with(density) { cellWidth.toPx() }
+    val heightPx = with(density) { cellHeight.toPx() }
+    val cursorWidthPx = widthPx * if (visual.shape == CursorShape.BLOCK) {
+        visual.cellColumns
+    } else {
+        1
+    }
+    val dimensions = remember(cursorWidthPx, heightPx) {
+        Size(cursorWidthPx, heightPx)
+    }
+    val relatives = remember(visual.shape, visual.percentage, visual.cellColumns) {
+        cursorCornerRelatives(visual.shape, visual.percentage)
+    }
+    val targets = remember(cursor.row, cursor.col, widthPx, heightPx, dimensions, relatives) {
+        val center = Offset(
+            x = cursor.col * widthPx + dimensions.width / 2f,
+            y = cursor.row * heightPx + dimensions.height / 2f,
+        )
+        relatives.map { relative ->
+            Offset(
+                x = center.x + relative.x * dimensions.width,
+                y = center.y + relative.y * dimensions.height,
+            )
+        }
+    }
+    val animator = remember { CursorAnimator() }
+    var state by remember {
+        mutableStateOf(
+            CursorRenderState(
+                cursor = cursor,
+                corners = targets,
+            ),
+        )
+    }
+
+    LaunchedEffect(
+        cursor.row,
+        cursor.col,
+        targets,
+        relatives,
+        dimensions,
+        enabled,
+        animationLengthMs,
+    ) {
+        val animationLength = animationLengthMs.coerceAtLeast(0) / 1000f
+        animator.retarget(
+            targets = targets,
+            relatives = relatives,
+            dimensions = dimensions,
+            animationLength = animationLength,
+            enabled = enabled && animationLength > 0f,
+        )
+        state = animator.snapshot(cursor, dimensions, widthPx, heightPx)
+        if (!enabled || animationLength <= 0f) return@LaunchedEffect
+
+        var lastFrameNanos = 0L
+        while (true) {
+            val frameNanos = withFrameNanos { it }
+            if (lastFrameNanos == 0L) {
+                lastFrameNanos = frameNanos
+                continue
+            }
+            val dt = ((frameNanos - lastFrameNanos) / 1_000_000_000.0)
+                .toFloat()
+                .coerceIn(0f, 0.1f)
+            lastFrameNanos = frameNanos
+            if (dt <= 0f) continue
+
+            val animating = animator.update(dt)
+            state = animator.snapshot(cursor, dimensions, widthPx, heightPx)
+            if (!animating) break
+        }
+    }
+
+    return state
+}
+
+private fun cursorCornerRelatives(shape: CursorShape, percentage: Int): List<Offset> {
+    val fraction = percentage.coerceIn(1, 100) / 100f
+    return when (shape) {
+        CursorShape.BLOCK -> listOf(
+            Offset(-0.5f, -0.5f),
+            Offset(0.5f, -0.5f),
+            Offset(0.5f, 0.5f),
+            Offset(-0.5f, 0.5f),
+        )
+
+        CursorShape.VERTICAL -> listOf(
+            Offset(-0.5f, -0.5f),
+            Offset(fraction - 0.5f, -0.5f),
+            Offset(fraction - 0.5f, 0.5f),
+            Offset(-0.5f, 0.5f),
+        )
+
+        CursorShape.HORIZONTAL -> listOf(
+            Offset(-0.5f, 0.5f - fraction),
+            Offset(0.5f, 0.5f - fraction),
+            Offset(0.5f, 0.5f),
+            Offset(-0.5f, 0.5f),
+        )
+    }
+}
+
+private class CursorSpring {
+    var offset = 0f
+        private set
+    private var velocity = 0f
+
+    fun reset() {
+        offset = 0f
+        velocity = 0f
+    }
+
+    fun setOffset(value: Float) {
+        offset = value
+    }
+
+    fun update(dt: Float, animationLength: Float): Boolean {
+        if (animationLength <= dt) {
+            reset()
+            return false
+        }
+        if (offset == 0f) return false
+
+        val omega = 4f / animationLength
+        val a = offset
+        val b = offset * omega + velocity
+        val decay = exp(-omega * dt)
+
+        offset = (a + b * dt) * decay
+        velocity = decay * (-a * omega - b * dt * omega + b)
+
+        if (abs(offset) < CURSOR_SPRING_THRESHOLD) {
+            reset()
+            return false
+        }
+        return true
+    }
+}
+
+private class CursorCorner {
+    var current = Offset.Zero
+    var previousDestination = Offset(-1000f, -1000f)
+    var relative = Offset.Zero
+    var animationLength = 0f
+    val springX = CursorSpring()
+    val springY = CursorSpring()
+}
+
+private class CursorAnimator {
+    private val corners = List(4) { CursorCorner() }
+    private var initialized = false
+
+    fun retarget(
+        targets: List<Offset>,
+        relatives: List<Offset>,
+        dimensions: Size,
+        animationLength: Float,
+        enabled: Boolean,
+    ) {
+        if (!enabled || !initialized) {
+            snap(targets, relatives)
+            return
+        }
+
+        val changed = targets.indices.any { targets[it] != corners[it].previousDestination }
+        if (!changed) {
+            targets.indices.forEach { corners[it].relative = relatives[it] }
+            return
+        }
+
+        val alignments = FloatArray(corners.size)
+        targets.indices.forEach { index ->
+            val corner = corners[index]
+            corner.relative = relatives[index]
+            alignments[index] = directionAlignment(
+                relative = relatives[index],
+                from = corner.previousDestination,
+                to = targets[index],
+            )
+        }
+        val minAlignment = alignments.minOrNull() ?: 0f
+        val maxAlignment = alignments.maxOrNull() ?: 0f
+        val range = maxAlignment - minAlignment
+
+        targets.indices.forEach { index ->
+            val corner = corners[index]
+            val target = targets[index]
+            val previous = corner.previousDestination
+            if (target == previous) return@forEach
+
+            val delta = target - corner.current
+            corner.springX.setOffset(delta.x)
+            corner.springY.setOffset(delta.y)
+            corner.previousDestination = target
+
+            val alignment = if (range > 0f && range.isFinite()) {
+                ((alignments[index] - minAlignment) / range).coerceIn(0f, 1f)
+            } else {
+                1f
+            }
+            corner.animationLength = jumpAnimationLength(
+                target = target,
+                previous = previous,
+                dimensions = dimensions,
+                animationLength = animationLength,
+                alignment = alignment,
+            )
+        }
+    }
+
+    fun update(dt: Float): Boolean {
+        var animating = false
+        corners.forEach { corner ->
+            val xAnimating = corner.springX.update(dt, corner.animationLength)
+            val yAnimating = corner.springY.update(dt, corner.animationLength)
+            corner.current = Offset(
+                x = corner.previousDestination.x - corner.springX.offset,
+                y = corner.previousDestination.y - corner.springY.offset,
+            )
+            animating = animating || xAnimating || yAnimating
+        }
+        return animating
+    }
+
+    fun snapshot(
+        logical: CursorState,
+        dimensions: Size,
+        cellWidthPx: Float,
+        cellHeightPx: Float,
+    ): CursorRenderState {
+        var sumX = 0f
+        var sumY = 0f
+        var relativeX = 0f
+        var relativeY = 0f
+        corners.forEach { corner ->
+            sumX += corner.current.x
+            sumY += corner.current.y
+            relativeX += corner.relative.x
+            relativeY += corner.relative.y
+        }
+        val count = corners.size.toFloat()
+        val averageX = sumX / count
+        val averageY = sumY / count
+        val centerX = averageX - (relativeX / count) * dimensions.width
+        val centerY = averageY - (relativeY / count) * dimensions.height
+        val currentCol = (centerX - dimensions.width / 2f) / cellWidthPx
+        val currentRow = (centerY - dimensions.height / 2f) / cellHeightPx
+
+        return CursorRenderState(
+            cursor = logical.copy(
+                currentRow = currentRow,
+                currentCol = currentCol,
+            ),
+            corners = corners.map { it.current },
+        )
+    }
+
+    private fun snap(targets: List<Offset>, relatives: List<Offset>) {
+        targets.forEachIndexed { index, target ->
+            val corner = corners[index]
+            corner.relative = relatives[index]
+            corner.current = target
+            corner.previousDestination = target
+            corner.animationLength = 0f
+            corner.springX.reset()
+            corner.springY.reset()
+        }
+        initialized = true
+    }
+}
+
+private fun directionAlignment(relative: Offset, from: Offset, to: Offset): Float {
+    val travel = to - from
+    val travelLength = sqrt(travel.x * travel.x + travel.y * travel.y)
+    if (travelLength <= 0.0001f) return 0f
+
+    val relativeLength = sqrt(relative.x * relative.x + relative.y * relative.y)
+    if (relativeLength <= 0.0001f) return 0f
+
+    val dot = (travel.x / travelLength) * (relative.x / relativeLength) +
+        (travel.y / travelLength) * (relative.y / relativeLength)
+    return dot
+}
+
+private fun jumpAnimationLength(
+    target: Offset,
+    previous: Offset,
+    dimensions: Size,
+    animationLength: Float,
+    alignment: Float,
+): Float {
+    val jumpX = (target.x - previous.x) / dimensions.width.coerceAtLeast(1f)
+    val jumpY = (target.y - previous.y) / dimensions.height.coerceAtLeast(1f)
+    if (abs(jumpX) <= 2.001f && abs(jumpY) <= 0.001f) {
+        return min(animationLength, CURSOR_SHORT_ANIMATION_SECONDS)
+    }
+
+    val leading = animationLength * (1f - CURSOR_TRAIL_SIZE).coerceIn(0f, 1f)
+    val trailing = animationLength
+    return trailing + (leading - trailing) * alignment
 }
 
 @Composable
